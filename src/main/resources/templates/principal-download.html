@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
+    <meta charset="UTF-8">
     <title>Download Question Paper</title>
 
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
@@ -159,6 +160,8 @@
 
     <div th:each="sub : ${subjects}" class="row"
          th:attr="data-code=${sub.subjectCode},
+data-before=${minutesBefore},
+data-after=${minutesAfter},
 data-date=${#temporals.format(sub.examDate,'yyyy-MM-dd')},
 data-time=${#temporals.format(sub.examTime,'HH:mm:ss')}">
 
@@ -189,7 +192,7 @@ data-time=${#temporals.format(sub.examTime,'HH:mm:ss')}">
     </div>
 
     <a th:href="@{/principal/dashboard}" class="back">
-        ← Back to Dashboard
+        &larr; Back to Dashboard
     </a>
 
 </div>
@@ -221,8 +224,8 @@ data-time=${#temporals.format(sub.examTime,'HH:mm:ss')}">
     Number(t[2])
     );
 
-    const allowedTime = new Date(examDateTime.getTime() - 60*60*1000);
-    const expiryTime = new Date(allowedTime.getTime() + 90*60*1000);
+    const allowedTime = new Date(examDateTime.getTime() - Number(row.dataset.before)*60*1000);
+    const expiryTime = new Date(examDateTime.getTime() + Number(row.dataset.after)*60*1000);
 
     const now = new Date();
 
@@ -238,7 +241,7 @@ data-time=${#temporals.format(sub.examTime,'HH:mm:ss')}">
     if(status === "POSTPONED"){
 
     btn.disabled = true;
-    msg.innerText = "⚠ Exam Is Postponed";
+    msg.innerText = "Exam Is Postponed";
     msg.className = "status waitMsg postponed";
     return;
 
@@ -247,7 +250,7 @@ data-time=${#temporals.format(sub.examTime,'HH:mm:ss')}">
     if(now >= allowedTime){
 
     btn.disabled = false;
-    msg.innerText = "✅ Download Ready";
+    msg.innerText = "Download Ready";
     msg.className = "status waitMsg ready";
 
     }else{
@@ -261,7 +264,7 @@ data-time=${#temporals.format(sub.examTime,'HH:mm:ss')}">
     let seconds = Math.floor((diff%(1000*60))/1000);
 
     msg.innerText =
-    "⏳ Opens in " +
+    "Opens in " +
     String(hours).padStart(2,'0') + ":" +
     String(minutes).padStart(2,'0') + ":" +
     String(seconds).padStart(2,'0');

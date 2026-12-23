@@ -4,18 +4,28 @@ import com.online_question_paper.online_question_paper_download_system.entity.Pr
 import com.online_question_paper.online_question_paper_download_system.repository.PrincipalRepository;
 import com.online_question_paper.online_question_paper_download_system.service.EmailService;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Random;
+import java.security.SecureRandom;
 
 @Controller
 @RequestMapping("/principal")
 public class PrincipalAuthController {
+
+    // "pendingPrincipal" = password accepted, OTP not yet verified.
+    // "principal" is set only after the OTP is correct.
+    private static final String PENDING = "pendingPrincipal";
+    private static final int MAX_OTP_ATTEMPTS = 5;
+
+    private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+    private final SecureRandom random = new SecureRandom();
 
     @Autowired
     private PrincipalRepository principalRepo;
@@ -23,24 +33,25 @@ public class PrincipalAuthController {
     @Autowired
     private EmailService emailService;
 
-    // ================= LOGIN PAGE =================
-
     @GetMapping("/login")
     public String loginPage() {
         return "principal-login";
     }
 
-    // ================= LOGIN + SEND EMAIL OTP =================
-
     @PostMapping("/login")
     public String doLogin(@RequestParam String principalCode,
+                          @RequestParam String password,
                           HttpSession session,
                           Model model) {
 
+        session.removeAttribute("principal");
+        session.removeAttribute(PENDING);
+
         Principal p = principalRepo.findByPrincipalCode(principalCode);
 
-        if (p == null) {
-            model.addAttribute("error", "Invalid Principal Code");
+        if (p == null || p.getPassword() == null
+                || !encoder.matches(password, p.getPassword())) {
+            model.addAttribute("error", "Invalid Principal Code or password");
             return "principal-login";
         }
 
@@ -49,19 +60,33 @@ public class PrincipalAuthController {
             return "principal-login";
         }
 
-        session.setAttribute("principal", p);
-
+        session.setAttribute(PENDING, p);
+        session.setAttribute("otpAttempts", 0);
         sendEmailOtp(p, session);
 
         return "redirect:/principal/verify-otp";
     }
 
-    // ================= OTP PAGE =================
-
     @GetMapping("/verify-otp")
     public String verifyOtpPage(HttpSession session, Model model) {
 
-        Principal p = (Principal) session.getAttribute("principal");
+        Principal p = (Principal) session.getAttribute(PENDING);
+
+        if (p == null) {
+            return "redirect:/principal/login";
+        }
+
+        model.addAttribute("maskedEmail", maskEmail(p.getEmail()));
+        return "principal-otp";
+    }
+
+    @PostMapping("/verify-otp")
+    public String verifyOtp(@RequestParam String otp,
+                            HttpServletRequest request,
+                            HttpSession session,
+                            Model model) {
+
+        Principal p = (Principal) session.getAttribute(PENDING);
 
         if (p == null) {
             return "redirect:/principal/login";
@@ -69,60 +94,44 @@ public class PrincipalAuthController {
 
         model.addAttribute("maskedEmail", maskEmail(p.getEmail()));
 
-        return "principal-otp";
-    }
-
-    // ================= VERIFY OTP =================
-
-    @PostMapping("/verify-otp")
-    public String verifyOtp(@RequestParam String otp,
-                            HttpSession session,
-                            Model model) {
-
-        Principal p = (Principal) session.getAttribute("principal");
-
-        if (p == null) {
-            return "redirect:/principal/login";
-        }
-
         String sessionOtp = (String) session.getAttribute("emailOtp");
         Long expiry = (Long) session.getAttribute("emailOtpExpiry");
 
-        if (sessionOtp == null || expiry == null) {
-            model.addAttribute("error", "OTP expired. Please login again.");
-            model.addAttribute("maskedEmail", maskEmail(p.getEmail()));
-            return "principal-otp";
-        }
-
-        if (System.currentTimeMillis() > expiry) {
-
+        if (sessionOtp == null || expiry == null || System.currentTimeMillis() > expiry) {
             session.removeAttribute("emailOtp");
             session.removeAttribute("emailOtpExpiry");
-
             model.addAttribute("error", "OTP expired. Please login again.");
-            model.addAttribute("maskedEmail", maskEmail(p.getEmail()));
             return "principal-otp";
         }
 
         if (!sessionOtp.equals(otp)) {
+            int attempts = (Integer) session.getAttribute("otpAttempts") + 1;
+            session.setAttribute("otpAttempts", attempts);
+
+            if (attempts >= MAX_OTP_ATTEMPTS) {
+                session.invalidate();
+                model.addAttribute("error", "Too many wrong OTPs. Please login again.");
+                return "principal-login";
+            }
+
             model.addAttribute("error", "Invalid OTP");
-            model.addAttribute("maskedEmail", maskEmail(p.getEmail()));
             return "principal-otp";
         }
 
-        // ✅ SUCCESS
         session.removeAttribute("emailOtp");
         session.removeAttribute("emailOtpExpiry");
+        session.removeAttribute("otpAttempts");
+        session.removeAttribute(PENDING);
+        request.changeSessionId();
+        session.setAttribute("principal", p);
 
         return "redirect:/principal/dashboard";
     }
 
-    // ================= RESEND OTP =================
-
     @GetMapping("/resend-otp")
     public String resendOtp(HttpSession session, Model model) {
 
-        Principal p = (Principal) session.getAttribute("principal");
+        Principal p = (Principal) session.getAttribute(PENDING);
 
         if (p == null) {
             return "redirect:/principal/login";
@@ -132,11 +141,8 @@ public class PrincipalAuthController {
 
         model.addAttribute("message", "New OTP sent successfully");
         model.addAttribute("maskedEmail", maskEmail(p.getEmail()));
-
         return "principal-otp";
     }
-
-    // ================= LOGOUT =================
 
     @GetMapping("/logout")
     public String logout(HttpSession session) {
@@ -144,41 +150,24 @@ public class PrincipalAuthController {
         return "redirect:/principal/login";
     }
 
-    // ================= EMAIL OTP LOGIC =================
-
     private void sendEmailOtp(Principal p, HttpSession session) {
 
-        String otp = generateOtp();
+        String otp = String.valueOf(100000 + random.nextInt(900000));
 
         session.setAttribute("emailOtp", otp);
-        session.setAttribute(
-                "emailOtpExpiry",
-                System.currentTimeMillis() + (2 * 60 * 1000)
-        );
+        session.setAttribute("emailOtpExpiry", System.currentTimeMillis() + (2 * 60 * 1000));
 
-        emailService.sendOtpEmail(
-                p.getEmail(),
-                otp,
-                p.getPrincipalName()
-        );
+        emailService.sendOtpEmail(p.getEmail(), otp, p.getPrincipalName());
     }
 
-    private String generateOtp() {
+    private String maskEmail(String email) {
 
-        Random r = new Random();
-        int number = 100000 + r.nextInt(900000);
-
-        return String.valueOf(number);
-    }
-
-    private String maskEmail(String email){
-
-        if(email == null) return "";
+        if (email == null) return "";
 
         int atIndex = email.indexOf("@");
 
-        if(atIndex <= 2) return email;
+        if (atIndex <= 2) return email;
 
-        return email.substring(0,2) + "****" + email.substring(atIndex);
+        return email.substring(0, 2) + "****" + email.substring(atIndex);
     }
 }

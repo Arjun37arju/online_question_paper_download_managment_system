@@ -1,0 +1,13 @@
+target/
+uploads/
+backup*/
+*.log
+*.bak
+.env
+application-local.properties
+.idea/
+.vscode/
+*.iml
+.settings/
+.project
+.classpath

@@ -19,7 +19,7 @@ public class Principal {
     @Column(nullable = false, length = 100)
     private String email;   // ✅ NEW FIELD
 
-    @Column(nullable = false, length = 100)
+    @Column(nullable = true, length = 100)
     private String password;
 
     @Column(nullable = false, length = 20)

@@ -51,6 +51,10 @@ public class PrincipalDownloadController {
     @Autowired
     private EmailService emailService;
 
+    // How early the paper opens, and how long it stays open after the exam starts
+    private static final int MINUTES_BEFORE = 30;
+    private static final int MINUTES_AFTER = 30;
+
     private static final String STATUS_SUCCESS = "SUCCESS";
     private static final String STATUS_FAILED = "FAILED";
     private static final String STATUS_BLOCKED = "BLOCKED";
@@ -73,6 +77,8 @@ public class PrincipalDownloadController {
 
         model.addAttribute("principalName", principal.getPrincipalName());
         model.addAttribute("collegeName", collegeCode);
+        model.addAttribute("minutesBefore", MINUTES_BEFORE);
+        model.addAttribute("minutesAfter", MINUTES_AFTER);
 
         List<Subject> subjects = subjectRepo.findByExamDateIsNotNull();
 
@@ -157,12 +163,16 @@ public class PrincipalDownloadController {
         String principalCode = principal.getPrincipalCode();
         String ipAddress = getClientIp(request);
 
-        Optional<QuestionPaper> paperOpt = paperRepo.findFirstBySubjectCode(subjectCode);
+        // Only the paper the Admin selected
+        Optional<QuestionPaper> paperOpt = paperRepo.findBySubjectCode(subjectCode)
+                .stream()
+                .filter(q -> "YES".equalsIgnoreCase(q.getQpSelected()))
+                .findFirst();
 
         if (paperOpt.isEmpty()) {
 
             saveDownloadLog(principalCode, subjectCode, STATUS_FAILED, ipAddress);
-            response.getWriter().write("Question Paper Not Uploaded");
+            response.getWriter().write("Question Paper Not Selected");
             return;
         }
 
@@ -176,6 +186,24 @@ public class PrincipalDownloadController {
         }
 
         Subject subject = subjectOpt.get();
+
+        // Only subjects of this college's departments (or common ALL subjects)
+        if (!"ALL".equalsIgnoreCase(subject.getDepartmentId())
+                && !collegeDeptRepo.existsByCollegeCodeAndDepartmentId(
+                        principal.getCollegeCode(), subject.getDepartmentId())) {
+
+            saveDownloadLog(principalCode, subjectCode, STATUS_BLOCKED, ipAddress);
+            response.getWriter().write("Not allowed for your college");
+            return;
+        }
+
+        // No schedule means no download
+        if (subject.getExamDate() == null || subject.getExamTime() == null) {
+
+            saveDownloadLog(principalCode, subjectCode, STATUS_BLOCKED, ipAddress);
+            response.getWriter().write("Exam not scheduled");
+            return;
+        }
 
         if (STATUS_POSTPONED.equalsIgnoreCase(subject.getExamStatus())) {
 
@@ -196,8 +224,8 @@ public class PrincipalDownloadController {
             LocalDateTime examDateTime =
                     LocalDateTime.of(subject.getExamDate(), subject.getExamTime());
 
-            LocalDateTime allowedTime = examDateTime.minusHours(1);
-            LocalDateTime expiryTime = allowedTime.plusMinutes(90);
+            LocalDateTime allowedTime = examDateTime.minusMinutes(MINUTES_BEFORE);
+            LocalDateTime expiryTime = examDateTime.plusMinutes(MINUTES_AFTER);
 
             LocalDateTime now = LocalDateTime.now();
 
