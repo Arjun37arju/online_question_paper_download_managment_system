@@ -1,248 +1,123 @@
-# API-Gapwolf
+# Online Question Paper Download Management System
 
-![tests](https://github.com/Arjun37arju/api-gapwolf/actions/workflows/tests.yml/badge.svg)
+A web application for distributing exam question papers to college principals securely.
+An Admin manages colleges, departments, subjects, principals and question papers.
+A Principal signs in with a password and an emailed OTP, then downloads the paper inside a fixed time window.
 
-A local security scanner for web APIs. Give it the address of an API you own and, optionally,
-its OpenAPI, Postman or HAR file. It runs safe, non-destructive checks, groups the results by
-risk, and exports reports. Everything runs on your own computer.
+## Features
 
-It is a learning and portfolio project that shows how API weaknesses are found and reported.
-It is not a replacement for a manual penetration test.
+**Admin**
+- Manage colleges, department mappings, subjects and principals
+- Approve principals (a password is emailed to them)
+- Upload question papers and select the one to release
+- Postpone exams and view download logs
 
-![Findings](docs/findings.png)
+**Principal**
+- Login with Principal Code and password, followed by an email OTP (valid for 2 minutes)
+- Download opens 60 minutes before the exam and closes 30 minutes after it starts
+- Only subjects of the college's own departments (and common `ALL` subjects) can be downloaded
+- Email notifications for downloads and exam changes
 
-## Authorized use only
+## Tech stack
 
-Only scan systems you own or have written permission to test. Reports list weaknesses, so share
-them carefully. A finding is evidence for review, not proof, and a clean scan does not mean an
-API is secure.
+Java (tested with 21), Spring Boot 4.0.1, Spring Security, Spring Data JPA, Thymeleaf, MySQL 8.4, Maven wrapper, Gmail SMTP.
 
-## Quick start
+## Requirements
 
-You need **Docker Desktop** and **Git**. Nothing else is installed on your computer.
+- JDK 17 or newer
+- MySQL 8
+- A Gmail account with 2-Step Verification and an [App Password](https://myaccount.google.com/apppasswords)
 
-**Windows (PowerShell)**
+## Setup
+
+The commands below are for Windows PowerShell.
+
+### 1. Get the code
 
 ```powershell
-git clone https://github.com/Arjun37arju/api-gapwolf.git
-cd api-gapwolf
-.\run.ps1
+git clone <your-repository-url>
+cd <repository-folder>
 ```
 
-The first run takes a few minutes. When it is ready, your browser opens the dashboard at
-http://localhost:5173 with a practice lab (VAmPI) running next to it, ready to scan.
+### 2. Create the database
 
-Stop everything with `.\stop.ps1`.
+Log in to MySQL as root and run (choose your own password):
 
-If PowerShell says scripts are disabled, run
-`powershell -ExecutionPolicy Bypass -File .\run.ps1` instead.
-
-**Linux or macOS**
-
-```bash
-git clone https://github.com/Arjun37arju/api-gapwolf.git
-cd api-gapwolf
-docker compose up --build
-curl http://127.0.0.1:5000/createdb     # in a second terminal: fills the lab with fake data
+```sql
+CREATE DATABASE questionpaperdb;
+CREATE USER 'questionpaper_app'@'localhost' IDENTIFIED BY 'choose-a-password';
+GRANT ALL PRIVILEGES ON questionpaperdb.* TO 'questionpaper_app'@'localhost';
 ```
 
-Then open http://localhost:5173. Stop with `docker compose down`. The Docker setup was tested on
-Windows with Docker Desktop.
+### 3. Set your credentials
 
-## How to use the dashboard
+No passwords are stored in this repository. Set them as environment variables in the window you will run the app from:
 
-1. **Target Setup.** Enter the API address. For the practice lab, use `http://127.0.0.1:5000`.
-2. **Import a description (optional).** Choose an OpenAPI (`.json`, `.yaml`, `.yml`), Postman or HAR
-   file. The endpoints fill in the list, and you can edit it. The file is only read; nothing is
-   sent anywhere. For the lab, download its description first:
-   `Invoke-WebRequest http://127.0.0.1:5000/openapi.json -OutFile vampi_spec.json`
-3. **Logins.** For the lab, tick *Use the built-in fake lab accounts*. For your own API, use the
-   **Auth** screen. Logins stay in memory and are never saved.
-4. **Profile (optional).** Choose which checks to run. The default is all of them.
-5. Tick *I own this system or have written permission to test it*, then **Start scan**.
-6. **Progress** shows each check as Passed, Finding, Skipped or Needs manual check.
-7. **Findings.** Review each finding and mark it confirmed, suspected, manual review, false
-   positive or fixed.
-8. **Report.** Download the report as a PDF. **History** lists earlier scans.
+```powershell
+$env:SPRING_DATASOURCE_USERNAME = "questionpaper_app"
+$env:SPRING_DATASOURCE_PASSWORD = "your-database-password"
+$env:SPRING_MAIL_USERNAME = "your-address@gmail.com"
+$env:SPRING_MAIL_PASSWORD = "your-gmail-app-password"
+```
 
-A check shows *Skipped* when it has nothing to test, for example when no endpoint matches the
-user IDs it needs. The scanner never guesses.
+These last only until the window is closed.
 
-![Target setup](docs/target-setup.png)
-![Scan progress](docs/progress.png)
+### 4. Run
 
-A sample PDF report from the built-in lab is in [docs/sample-report.pdf](docs/sample-report.pdf).
+```powershell
+.\mvnw.cmd spring-boot:run "-Dmaven.test.skip=true"
+```
 
-## What it does
+Wait for `Started ...Application`. Tests are skipped because the test dependencies are not yet set up.
 
-- **51 checks** across authentication, authorization, injection, rate limiting, configuration,
-  GraphQL, OAuth, API inventory and LLM-backed APIs.
-- **Imports** OpenAPI (JSON or YAML), Postman collections and HAR files. Only paths, parameter
-  names and cleaned example bodies are kept; headers, cookies and auth blocks are never read.
-- **Triage.** Mark a finding confirmed, suspected, manual review, false positive or fixed.
-  False-positive decisions are remembered for the same problem on the same target.
-- **Tags and score.** Every check carries OWASP, CWE and MITRE ATT&CK tags, and every finding a
-  0-10 score. The score is CVSS-style, not real CVSS (see `backend/app/scanner/scoring.py`).
-- **Attack chains.** 7 fixed rules link findings, for example a forged token that is accepted
-  plus an admin function that is reachable. Chains are hints to review, not proof.
-- **Retest and compare.** Re-run only the checks that failed, and compare two scans as new,
-  still open, resolved, not retested or closed by a person.
-- **Reports.** PDF, JSON, a self-contained HTML page and SARIF 2.1.0.
-- **Command line.** Run a scan from a terminal or CI and fail the build above a chosen severity.
-- **Optional local AI notes.** Plain-language explanations through Ollama, from the command line.
-  Off by default, and never used to detect anything.
+### 5. First-time data (only once)
 
-### Check families
+The first run creates the tables. Then, in MySQL:
 
-| Family | Examples |
+```sql
+USE questionpaperdb;
+
+INSERT INTO admin (admin_id, email, password)
+VALUES ('ADMIN01', 'admin@example.com', '{noop}ChangeThisPassword');
+
+INSERT INTO department_master (department_id, department_name) VALUES
+('ALL', 'All Departments'),
+('CS', 'Computer Science and Engineering'),
+('EC', 'Electronics and Communication Engineering'),
+('ME', 'Mechanical Engineering'),
+('CE', 'Civil Engineering');
+```
+
+`{noop}` stores the Admin password as plain text. Use it for local testing only.
+
+## How to use
+
+| Page | Address |
 |---|---|
-| Authentication | no login, invalid, expired and malformed tokens, inconsistent rules |
-| Authorization | BOLA / IDOR, role checks, PUT / PATCH / DELETE on other users' data, role matrix |
-| JWT | `alg: none`, changed payload, removed signature, missing expiry (no secret guessing) |
-| Mass assignment | extra fields such as `admin` or `role` on writes, confirmed by reading the object back |
-| Injection indicators | SQL, NoSQL, command, path traversal and template markers (harmless payloads) |
-| Resource use | huge page size, 1 MB body, deeply nested JSON |
-| Rate limiting | limit present, threshold, HTTP 429, recovery |
-| Configuration | HTTPS, security headers, CORS, cookie flags, risky methods, debug and docs paths, data exposure |
-| GraphQL | introspection, field suggestions, batching, alias overload, GET queries |
-| OAuth 2.0 | redirect URI validation, scope abuse (unsupported flows are listed in `oauth_checks.py`) |
-| Inventory | fixed list of common paths, old API versions |
-| LLM APIs | prompt injection, system prompt leakage and unsafe output indicators (lab only, manual review) |
+| Admin login | http://localhost:8081/admin/login |
+| Principal login | http://localhost:8081/principal/login |
 
-## Command line
+The home page `/` has no page yet, so use the addresses above.
 
-```powershell
-cd backend
-python -m app.cli http://127.0.0.1:5000 --i-have-permission --spec spec.json --format html --out report.html
-```
+**As Admin**, in this order:
+1. Add a college.
+2. Map a department to the college.
+3. Add a subject with its exam date and time.
+4. Add a principal (each needs a unique code and mobile number) and click **Approve**.
+5. Upload a question paper (PDF) and click **Select**.
 
-| Option | Meaning |
-|---|---|
-| `--i-have-permission` | required: you own the target or have written permission |
-| `--spec FILE` | OpenAPI file to import |
-| `--endpoints FILE` | JSON list of endpoints (entries here replace spec entries) |
-| `--checks a,b` | run only these checks |
-| `--fail-on LEVEL` | exit code 1 at or above this severity (default high) |
-| `--format` / `--out` | json, html or sarif output |
-| `--verbose` | print the outcome of every check |
-| `--explain` | optional local AI notes (`GAPWOLF_AI=true`, Ollama running) |
+**As Principal:**
+1. Sign in with the Principal Code and the emailed password.
+2. Enter the OTP sent to your email.
+3. Open the download page and download when the countdown ends.
 
-Tokens come from `GAPWOLF_TOKEN_A`, `GAPWOLF_TOKEN_B` and `GAPWOLF_TOKEN_ADMIN`.
-Exit codes: 0 clean, 1 finding at or above the limit, 2 error or unfinished scan.
-Set `LAB_PORT` to test a lab on another local port.
+## Known limitations
 
-## Benchmark: VAmPI
+- The Admin password is not encrypted.
+- There is no limit on wrong password attempts.
+- CSRF protection is disabled.
+- Intended for learning and local use, not for real examinations.
 
-Tested against the VAmPI practice lab running in Docker, using its published OpenAPI file and
-three lab accounts. The answer key is in `backend/benchmarks/vampi_key.json`.
-
-| ID | Planted weakness | Result |
-|---|---|---|
-| V1 | Mass assignment on register | Found |
-| V2 | SQL injection in the username path | Missed |
-| V3 | Another user's book readable (BOLA) | Missed |
-| V4 | Change another user's password | Missed |
-| V5 | Debug endpoint exposes user data | Found |
-| V6 | No rate limit | Found |
-
-**3 of 6 found.** Why the others are missed:
-
-- V2: the safety gate injects only into query parameters, and this weakness is in the URL path.
-- V3 and V4: these checks were skipped because they need per-user object IDs that are not yet
-  configured for VAmPI.
-
-The scan also reported findings outside the answer key. Some are real (open debug console,
-missing headers). Others are noise: it flags lab pages such as `/` and `/createdb` as "works with
-no login". This is one lab, run once, with a key written by hand. Treat the numbers as a
-snapshot, not a measure of accuracy. crAPI and DVGA are not benchmarked yet.
-
-## Safety design
-
-- The backend listens on 127.0.0.1 only, and CORS allows only the dashboard address.
-- Every request goes through one safety gate: scope, allowed ports, private and metadata
-  addresses blocked, redirects revalidated, a request budget (100 per scan by default), timeout,
-  concurrency limit and a 1 MB response cap.
-- Checks that write data (POST, PUT, PATCH) run only against the local practice lab.
-- No password cracking, brute force, destructive tests or denial of service.
-- Logins live in memory only. Evidence is masked before it is saved or shown.
-- Reports escape all values. The HTML report has no scripts and a strict content security policy.
-- The database upgrades itself and writes a backup copy before the first upgrade.
-
-## Run without Docker
-
-Requirements: Python 3.14 and Node.js 22 or newer.
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\start.ps1
-```
-
-On Linux or macOS: `bash start.sh`. It installs everything, then opens http://localhost:5173.
-Add `-Lab` (Windows) or `--lab` (Linux, macOS) to also start the built-in practice lab.
-
-## Development and tests
-
-```powershell
-git clone https://github.com/Arjun37arju/api-gapwolf.git
-cd api-gapwolf\backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-copy .env.example .env
-python -m pytest -q
-```
-
-The test suite has 600+ tests, including fuzz tests for the URL check and the OpenAPI parser.
-GitHub Actions runs the tests, a dependency audit and the frontend build on every push.
-
-## API and reports
-
-| Endpoint | Purpose |
-|---|---|
-| `POST /targets/import` | import OpenAPI, Postman or HAR |
-| `PATCH /scans/{id}/findings/{code}` | triage a finding |
-| `GET /scans/{id}/chains`, `/risk` | attack chains, risk score |
-| `POST /scans/{id}/retest` | re-run failed checks |
-| `POST /compare` | compare two scans |
-| `GET /scans/{id}/export/{json,html,sarif,pdf}` | reports |
-
-The dashboard does not have buttons for all of these yet; triage, retest, compare and the
-non-PDF exports are available through the API.
-
-## Known limits
-
-- Tested mainly against practice labs, not against real production APIs.
-- Findings marked suspected or manual review need a person to confirm them.
-- Path-parameter injection is not tested; IDs for BOLA checks must be configured by hand.
-- Rate-limit checks use 20 requests. Higher limits may exist.
-- The SARIF output was checked by hand, not against the official schema.
-- OWASP, CWE and ATT&CK tags are a best-effort mapping. Verify them before quoting them.
-- A missing security header is not always a weakness for a pure JSON API.
-- The optional OWASP ZAP adapter is not finished.
-- Not built yet: Garak and Promptfoo adapters, an excessive-agency check, multi-user login,
-  a hosted version, and a GraphQL depth test.
-- One known unfixed dependency alert: Pillow has no patched release yet. It is used only by the
-  PDF library and never opens images. The audit step ignores that one ID on purpose.
-
-## Project layout
-
-```
-backend/app/scanner/    checks, payloads, tags, scoring, attack chains
-backend/app/core/       safety gate, URL validation, masking, settings
-backend/app/services/   scan manager, importers, compare, AI helper
-backend/app/reports/    PDF, JSON, HTML and SARIF exporters
-backend/app/cli.py      command line scanner
-backend/benchmarks/     lab answer key and endpoint lists
-frontend/               React dashboard
-lab/                    small built-in practice API (fake data)
-docs/                   screenshots and the sample report
-run.ps1, stop.ps1       one-command Docker start and stop (Windows)
-```
-
-## License and credits
-
-Released under the MIT License (see `LICENSE`). Practice labs used: VAmPI by erev0s and the
-built-in lab. Standards referenced: OWASP API Security Top 10 (2023), OWASP Top 10 for LLM
-Applications, CWE and MITRE ATT&CK.
 ## About this project
 
 This was a college group project at Cauvery Polytechnic Gonikoppal.
@@ -258,5 +133,5 @@ Arjun R restored the project on a fresh setup and improved it, with help from AI
 - Principal passwords are stored encrypted and sent by email
 - Login stops after 5 wrong OTPs
 - Downloads are limited to the college's departments and the selected paper
-- Removed email and database passwords from the code
+- Removed email and database passwords from the current code
 - Added setup instructions
